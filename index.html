@@ -1,2 +1,628 @@
-<!doctype html><html lang="mr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MPSC अभ्यास केंद्र</title><style>*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#17233c;font:16px system-ui,sans-serif}header{background:#172b4d;color:white;padding:24px}header h1{margin:0;font-size:26px}main{max-width:1000px;margin:auto;padding:20px}section{background:white;border:1px solid #e1e6ef;border-radius:16px;padding:22px;margin-bottom:16px}h2,h3{margin-top:0}button,select,input{font:inherit;padding:12px;border:1px solid #cbd5e1;border-radius:9px;background:white;color:inherit}button{cursor:pointer;margin:4px}button.primary{background:#174d91;color:white;border:0}button:disabled{opacity:.45;cursor:default}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}.tile{background:#edf3fb;padding:16px;border-radius:10px}.tile strong{display:block;font-size:26px}.option{display:block;padding:14px;border:1px solid #d5deea;border-radius:10px;margin:9px 0;cursor:pointer}.option:has(input:checked){background:#e1edff;border-color:#174d91}.option input{margin-right:10px}.good{color:#166534}.bad{color:#b91c1c}#palette{display:flex;flex-wrap:wrap;gap:4px}#palette button{min-width:40px;padding:7px;margin:0}#palette .answered{background:#d1fae5}#palette .current{outline:2px solid #174d91}#clock{float:right;font-weight:bold}small{color:#64748b}progress{width:100%}[hidden]{display:none!important}@media(max-width:600px){main{padding:10px}section{padding:15px}select{max-width:100%}}</style></head><body><header><span id="clock"></span><h1>MPSC संयुक्त गट-क</h1><div>मराठी अभ्यास व सराव परीक्षा केंद्र</div></header><main><section id="home"><h2>प्रश्नसंग्रह</h2><div class="grid"><div class="tile"><strong id="total">10,128</strong>निवडलेले प्रश्न</div><div class="tile"><strong id="paperTotal">—</strong>प्रश्नपत्रिका</div><div class="tile"><strong>3</strong>पूर्वीचे स्वतंत्र संच</div></div><p id="status" role="status">प्रश्नसंग्रह लोड होत आहे...</p><progress id="load" max="11" value="0"></progress><p><small>पुनरावृत्तीची प्राथमिक चाळणी लागू आहे. तथ्यात्मक पडताळणी बाकी आहे.</small></p><h3>परीक्षा निवडा</h3><select id="mode"><option value="paper">100 प्रश्नांची प्रश्नपत्रिका</option><option value="subject">विषयनिहाय सराव</option><option value="old">पूर्वीचे स्वतंत्र संच</option></select><select id="choice"></select><select id="count" hidden><option>25</option><option>50</option><option selected>100</option></select><button class="primary" id="start" disabled>सुरू करा</button><p>प्रश्नपत्रिका: 60 मिनिटे • चुकीच्या उत्तरासाठी 0.25 गुण वजा</p><div id="subjects" class="grid"></div></section><section id="exam" hidden><p id="meta"></p><progress id="progress"></progress><h3 id="question"></h3><div id="options"></div><div id="feedback" hidden></div><button id="prev">मागील</button><button id="clear">उत्तर काढा</button><button id="next">पुढील</button><button class="primary" id="finish">निकाल पहा</button><details><summary>प्रश्न क्रमांक</summary><div id="palette"></div></details></section><section id="result" hidden></section></main><script>
-const $=id=>document.getElementById(id), letters=['A','B','C','D'];let bank=[],qs=[],answers={},pos=0,timer,deadline,practice=false,busy=false;function node(tag,t,p){const e=document.createElement(tag);e.textContent=t;p.append(e);return e}function normalize(q){const question=String(q.question||'').replace(/^(?:योग्य पर्याय निवडा|व्याख्यानातील माहितीनुसार|MPSC पूर्व परीक्षेच्या दृष्टीने|खालील प्रश्नाचे अचूक उत्तर निवडा|भूगोलाच्या अभ्यासानुसार|दिलेल्या पर्यायांतून योग्य उत्तर ओळखा|योग्य उत्तर ओळखा|परीक्षाभिमुख प्रश्न)\s*[:—-]?\s*/u,'').trim();return {...q,question,options:Array.isArray(q.options)?Object.fromEntries(letters.map((k,i)=>[k,q.options[i]])):q.options,correctAnswer:Array.isArray(q.options)?letters[q.answer]:q.correctAnswer}}function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}function choices(){let m=$('mode').value,p=$('choice');p.replaceChildren();$('count').hidden=m!=='subject';let list=m==='paper'?Array.from({length:Math.floor(bank.length/100)},(_,i)=>[''+i,'प्रश्नपत्रिका '+(i+1)]):m==='old'?Array.from({length:3},(_,i)=>[''+(i+1),'मूळ संच '+(i+1)]):[...new Set(bank.map(q=>q.subject))].map(s=>[s,s]);for(let [v,t] of list){let o=node('option',t,p);o.value=v}}async function init(){try{for(let i=1;i<=11;i++){let r=await fetch('question-bank/part_'+String(i).padStart(3,'0')+'.json');if(!r.ok)throw Error('भाग '+i);let a=await r.json();if(!Array.isArray(a))throw Error('अवैध डेटा');bank.push(...a.map(normalize));$('load').value=i}if(bank.length!==10128)throw Error('प्रश्नसंख्या जुळत नाही');const norm=s=>String(s??'').normalize('NFC').replace(/[\s\p{P}]/gu,'').toLowerCase();const seen=new Set(),concepts=new Set();bank=bank.filter(q=>{const a=norm(q.question),b=q.subject+'|'+norm(q.explanation)+'|'+norm(q.options[q.correctAnswer]);if(seen.has(a)||concepts.has(b))return false;seen.add(a);concepts.add(b);return true});$('paperTotal').textContent=Math.floor(bank.length/100);$('total').textContent=bank.length.toLocaleString('en-IN');$('status').textContent='पुनरावृत्ती वगळून प्रश्न लोड झाले.';$('load').hidden=true;let counts={};bank.forEach(q=>counts[q.subject]=(counts[q.subject]||0)+1);for(let [s,n] of Object.entries(counts)){let b=node('button',s+' · '+n,$('subjects'));b.onclick=()=>{$('mode').value='subject';choices();$('choice').value=s;start()}}choices();$('start').disabled=false}catch(e){$('status').textContent='प्रश्न लोड झाले नाहीत: '+e.message+' — पृष्ठ पुन्हा उघडा.'}}$('mode').onchange=choices;let ordered=[];function arrange(){let groups={};for(let q of bank)(groups[q.subject]??=[]).push(q);let keys=Object.keys(groups),idx=0;while(ordered.length<bank.length){for(let k of keys)if(idx<groups[k].length)ordered.push(groups[k][idx]);idx++}}async function start(){if(busy)return;busy=true;try{let m=$('mode').value,v=$('choice').value;practice=m==='subject';if(m==='old'){let r=await fetch('sets/set_'+String(v).padStart(3,'0')+'.json');if(!r.ok)throw Error('संच उपलब्ध नाही');qs=(await r.json()).questions.map(normalize)}else if(practice){qs=shuffle(bank.filter(q=>q.subject===v)).slice(0,Number($('count').value))}else{if(!ordered.length)arrange();qs=ordered.slice(Number(v)*100,Number(v)*100+100)}if(!qs.length)throw Error('प्रश्न उपलब्ध नाहीत');answers={};pos=0;$('home').hidden=true;$('result').hidden=true;$('exam').hidden=false;clearInterval(timer);if(!practice){deadline=Date.now()+3600000;tick();timer=setInterval(tick,1000)}render()}catch(e){$('status').textContent=e.message}finally{busy=false}}$('start').onclick=start;function tick(){let s=Math.max(0,Math.ceil((deadline-Date.now())/1000));$('clock').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');if(!s)finish()}function render(){let q=qs[pos];$('meta').textContent=(pos+1)+' / '+qs.length+' • '+q.subject+' • सोडवले '+Object.keys(answers).length;$('progress').max=qs.length;$('progress').value=Object.keys(answers).length;$('question').textContent=q.question;let p=$('options');p.replaceChildren();for(let [k,v] of Object.entries(q.options||{})){let l=node('label','',p);l.className='option';let r=document.createElement('input');r.type='radio';r.name='answer';r.checked=answers[pos]===k;r.onchange=()=>{answers[pos]=k;render()};l.append(r,document.createTextNode(k+'. '+v))}let f=$('feedback');f.hidden=!practice||!answers[pos];f.replaceChildren();if(!f.hidden){node('strong',answers[pos]===q.correctAnswer?'बरोबर!':'योग्य उत्तर: '+q.options[q.correctAnswer],f).className=answers[pos]===q.correctAnswer?'good':'bad';node('p',q.explanation||'स्पष्टीकरण उपलब्ध नाही.',f);if(!q.explanation||/^(योग्य उत्तर|उत्तर)\s*[:：]/u.test(q.explanation))node('small','सविस्तर स्पष्टीकरणाची पडताळणी व सुधारणा बाकी आहे.',f)}$('prev').disabled=pos===0;$('next').disabled=pos===qs.length-1;let pal=$('palette');pal.replaceChildren();qs.forEach((_,i)=>{let b=node('button',String(i+1),pal);b.className=(answers[i]?'answered ':'')+(i===pos?'current':'');b.onclick=()=>{pos=i;render()}})}$('prev').onclick=()=>{if(pos>0){pos--;render()}};$('next').onclick=()=>{if(pos<qs.length-1){pos++;render()}};$('clear').onclick=()=>{delete answers[pos];render()};$('finish').onclick=()=>{if(confirm('सराव पूर्ण करायचा आहे?'))finish()};function finish(){clearInterval(timer);$('clock').textContent='';$('exam').hidden=true;let p=$('result');p.hidden=false;p.replaceChildren();let c=0,w=0;qs.forEach((q,i)=>{if(answers[i]===q.correctAnswer)c++;else if(answers[i])w++});node('h2','निकाल: '+(practice?c:c-w*.25)+' / '+qs.length,p);node('p','बरोबर '+c+' | चूक '+w+' | अनुत्तरित '+(qs.length-c-w),p);let b=node('button','मुख्यपृष्ठ',p);b.onclick=()=>{p.hidden=true;$('home').hidden=false};qs.forEach((q,i)=>{let s=node('section','',p);node('h3',(i+1)+'. '+q.question,s);node('p','तुमचे उत्तर: '+(q.options[answers[i]]||'अनुत्तरित'),s);node('p','योग्य उत्तर: '+(q.options[q.correctAnswer]||'उपलब्ध नाही'),s).className='good';node('h4','स्पष्टीकरण',s);node('p',q.explanation||'स्पष्टीकरण उपलब्ध नाही.',s);if(!q.explanation||/^(योग्य उत्तर|उत्तर)\s*[:：]/u.test(q.explanation))node('small','सविस्तर स्पष्टीकरणाची पडताळणी व सुधारणा बाकी आहे.',s);node('small',String(q.status||q.verificationStatus||'पडताळणी बाकी')+' | '+String(q.source||''),s)});window.scrollTo(0,0)}init();</script></body></html>
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MPSC Group C Online MCQ Test Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans Devanagari"', 'Inter', 'sans-serif'],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: 'Noto Sans Devanagari', 'Inter', sans-serif; }
+    .palette-btn { transition: all 0.15s ease; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="bg-indigo-900 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3 cursor-pointer" onclick="goHome()">
+        <div class="w-10 h-10 rounded-lg bg-amber-400 text-indigo-950 font-bold flex items-center justify-center text-lg shadow">
+          M
+        </div>
+        <div>
+          <h1 class="font-bold text-base sm:text-lg leading-tight">MPSC गट-क (Group C) सराव परीक्षा</h1>
+          <p class="text-xs text-indigo-200">Online MCQ Practice Portal</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="guideBtn" onclick="toggleGuide(true)" class="text-xs sm:text-sm bg-indigo-800 hover:bg-indigo-700 border border-indigo-600 px-3 py-1.5 rounded-lg transition">
+          + Add Sets (JSON)
+        </button>
+        <div id="timerBox" class="hidden items-center gap-2 bg-slate-900/70 border border-indigo-500/40 px-3 py-1.5 rounded-lg font-mono text-sm sm:text-base font-semibold">
+          <span id="timerDisplay">60:00</span>
+          <button onclick="togglePause()" id="pauseBtn" class="text-xs bg-indigo-700 hover:bg-indigo-600 px-2 py-0.5 rounded font-sans">Pause</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-6">
+
+    <!-- 1. HOME VIEW -->
+    <section id="homeView" class="space-y-6">
+      <div class="bg-gradient-to-r from-indigo-800 to-blue-700 rounded-2xl p-6 sm:p-8 text-white shadow-sm">
+        <h2 class="text-2xl sm:text-3xl font-bold mb-2">महाराष्ट्र दुय्यम सेवा गट-क पूर्व परीक्षा सराव</h2>
+        <p class="text-indigo-100 max-w-2xl text-sm sm:text-base">
+          खऱ्या परीक्षेप्रमाणे टायमर, निगेटिव्ह मार्किंग (-0.25) आणि सविस्तर स्पष्टीकरणासह ऑनलाईन प्रश्नपत्रिका सोडवा.
+        </p>
+        <div class="mt-4 flex flex-wrap gap-3 text-xs sm:text-sm">
+          <label class="inline-flex items-center gap-2 bg-white/10 px-3 py-1.5 rounded-lg cursor-pointer">
+            <input type="checkbox" id="negativeToggle" checked class="rounded text-amber-400 focus:ring-amber-400" />
+            <span>Negative Marking (-0.25)</span>
+          </label>
+          <span class="bg-white/10 px-3 py-1.5 rounded-lg">मराठी + English Support</span>
+        </div>
+      </div>
+
+      <div>
+        <h3 class="text-lg font-bold text-slate-800 mb-4">उपलब्ध सराव प्रश्नपत्रिका (Practice Sets)</h3>
+        <div id="setGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+      </div>
+    </section>
+
+    <!-- 2. EXAM VIEW -->
+    <section id="examView" class="hidden">
+      <div class="flex items-center justify-between mb-4 flex-wrap gap-2">
+        <div>
+          <h2 id="examTitle" class="text-lg sm:text-xl font-bold text-indigo-900"></h2>
+          <p class="text-xs text-slate-500">Click Submit when you are done or wait for the timer to finish.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="openMobilePalette()" class="lg:hidden bg-white border border-slate-300 px-3 py-1.5 rounded-lg text-sm font-medium shadow-sm">
+            Question Palette
+          </button>
+          <button onclick="confirmSubmit()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded-lg text-sm font-semibold shadow-sm transition">
+            Submit Exam
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
+        <!-- Question Card -->
+        <div class="lg:col-span-3 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-7">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-5">
+            <span class="text-sm font-bold text-indigo-700 bg-indigo-50 px-3 py-1 rounded-full">
+              प्रश्न <span id="qNumber">1</span> / <span id="qTotal">10</span>
+            </span>
+            <span id="qSubject" class="text-xs font-semibold uppercase tracking-wide text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full"></span>
+          </div>
+
+          <p id="qText" class="text-base sm:text-lg font-medium text-slate-900 leading-relaxed mb-6"></p>
+
+          <div id="optionsContainer" class="space-y-3 mb-8"></div>
+
+          <!-- Action Buttons -->
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100">
+            <div class="flex flex-wrap gap-2">
+              <button onclick="markForReview()" class="px-3.5 py-2 rounded-lg text-sm font-medium bg-amber-100 text-amber-900 hover:bg-amber-200 transition">
+                Mark for Review
+              </button>
+              <button onclick="clearResponse()" class="px-3.5 py-2 rounded-lg text-sm font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+                Clear Response
+              </button>
+            </div>
+            <div class="flex gap-2">
+              <button onclick="prevQuestion()" id="prevBtn" class="px-4 py-2 rounded-lg text-sm font-medium border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 transition">
+                Previous
+              </button>
+              <button onclick="nextQuestion()" id="nextBtn" class="px-5 py-2 rounded-lg text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition">
+                Save &amp; Next
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Desktop Palette Sidebar -->
+        <aside class="hidden lg:block bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sticky top-20">
+          <h3 class="font-bold text-slate-800 mb-3 text-sm">Question Palette</h3>
+          <div id="desktopPalette" class="grid grid-cols-5 gap-2 mb-5"></div>
+          <div class="space-y-2 text-xs text-slate-600 border-t pt-3">
+            <div class="flex items-center gap-2"><span class="w-4 h-4 rounded bg-emerald-500 inline-block"></span> Answered (<span id="countAnswered">0</span>)</div>
+            <div class="flex items-center gap-2"><span class="w-4 h-4 rounded bg-amber-400 inline-block"></span> Marked for Review (<span id="countReview">0</span>)</div>
+            <div class="flex items-center gap-2"><span class="w-4 h-4 rounded bg-slate-200 inline-block"></span> Not Answered (<span id="countUnanswered">0</span>)</div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 3. RESULT VIEW -->
+    <section id="resultView" class="hidden space-y-6">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 sm:p-8">
+        <div class="flex flex-wrap items-center justify-between gap-4 border-b pb-5 mb-6">
+          <div>
+            <h2 class="text-2xl font-bold text-indigo-900">परीक्षा निकाल (Result Analysis)</h2>
+            <p id="resultSetTitle" class="text-sm text-slate-500 mt-1"></p>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="retakeExam()" class="px-4 py-2 rounded-lg text-sm font-medium border border-indigo-600 text-indigo-600 hover:bg-indigo-50">Retake Test</button>
+            <button onclick="goHome()" class="px-4 py-2 rounded-lg text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700">All Sets</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-4 text-center">
+          <div class="bg-indigo-50 rounded-xl p-4">
+            <p class="text-xs text-indigo-700 font-semibold uppercase">Total Score</p>
+            <p id="resScore" class="text-2xl font-bold text-indigo-900 mt-1">0</p>
+          </div>
+          <div class="bg-emerald-50 rounded-xl p-4">
+            <p class="text-xs text-emerald-700 font-semibold uppercase">Correct</p>
+            <p id="resCorrect" class="text-2xl font-bold text-emerald-700 mt-1">0</p>
+          </div>
+          <div class="bg-rose-50 rounded-xl p-4">
+            <p class="text-xs text-rose-700 font-semibold uppercase">Wrong</p>
+            <p id="resWrong" class="text-2xl font-bold text-rose-700 mt-1">0</p>
+          </div>
+          <div class="bg-slate-100 rounded-xl p-4">
+            <p class="text-xs text-slate-600 font-semibold uppercase">Skipped</p>
+            <p id="resSkipped" class="text-2xl font-bold text-slate-700 mt-1">0</p>
+          </div>
+          <div class="bg-amber-50 rounded-xl p-4 col-span-2 sm:col-span-1">
+            <p class="text-xs text-amber-800 font-semibold uppercase">Accuracy</p>
+            <p id="resAccuracy" class="text-2xl font-bold text-amber-900 mt-1">0%</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Review Filter -->
+      <div class="flex items-center justify-between flex-wrap gap-3">
+        <h3 class="text-lg font-bold text-slate-800">Answer Review &amp; Explanations</h3>
+        <div class="flex gap-2 text-xs sm:text-sm">
+          <button onclick="renderReview('all')" class="filter-btn px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-medium">All</button>
+          <button onclick="renderReview('wrong')" class="filter-btn px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700">Wrong Only</button>
+          <button onclick="renderReview('skipped')" class="filter-btn px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700">Skipped Only</button>
+        </div>
+      </div>
+
+      <div id="reviewContainer" class="space-y-4"></div>
+    </section>
+
+  </main>
+
+  <!-- Mobile Palette Drawer -->
+  <div id="mobilePaletteModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-md p-5 shadow-xl">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="font-bold text-slate-800">Question Palette</h3>
+        <button onclick="closeMobilePalette()" class="text-slate-500 hover:text-slate-800 text-xl font-bold">&times;</button>
+      </div>
+      <div id="mobilePalette" class="grid grid-cols-5 gap-2 max-h-64 overflow-y-auto mb-4"></div>
+      <button onclick="closeMobilePalette()" class="w-full py-2 bg-indigo-600 text-white rounded-lg text-sm font-semibold">Done</button>
+    </div>
+  </div>
+
+  <!-- Add Sets Guide Modal -->
+  <div id="guideModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-2xl p-6 shadow-xl max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-bold text-indigo-900">How to Add New Question Sets</h3>
+        <button onclick="toggleGuide(false)" class="text-slate-500 hover:text-slate-800 text-2xl font-bold">&times;</button>
+      </div>
+      <p class="text-sm text-slate-600 mb-3">
+        Open <code class="bg-slate-100 px-1.5 py-0.5 rounded">index.html</code> and add a new object inside the <code class="bg-slate-100 px-1.5 py-0.5 rounded">TEST_SETS</code> array at the bottom of the file, or host external <code class="bg-slate-100 px-1.5 py-0.5 rounded">data/set-04.json</code> files using the format below:
+      </p>
+      <pre class="bg-slate-900 text-emerald-300 text-xs p-4 rounded-xl overflow-x-auto leading-relaxed"><code>{
+  "id": 1,
+  "subject": "Polity",
+  "question": "भारतीय राज्यघटनेतील कोणत्या कलमांतर्गत 'समानतेचा हक्क' दिला आहे?",
+  "options": ["कलम १२ ते १८", "कलम १४ ते १८", "कलम १९ ते २२", "कलम २३ ते २४"],
+  "answer": 1,
+  "explanation": "कलम १४ ते १८ मध्ये समानतेचा मूलभूत हक्क स्पष्ट केला आहे."
+}</code></pre>
+      <p class="text-xs text-slate-500 mt-3">
+        Note: <code class="bg-slate-100 px-1 rounded">answer</code> is 0-indexed (0 = Option A, 1 = Option B, 2 = Option C, 3 = Option D).
+      </p>
+      <div class="mt-4 flex justify-end">
+        <button onclick="toggleGuide(false)" class="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-semibold">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Submit Confirmation Modal -->
+  <div id="submitModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-sm p-6 shadow-xl text-center">
+      <h3 class="text-lg font-bold text-slate-900 mb-2">Submit Exam?</h3>
+      <p id="submitSummary" class="text-sm text-slate-600 mb-5"></p>
+      <div class="flex gap-3 justify-center">
+        <button onclick="document.getElementById('submitModal').classList.add('hidden')" class="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium">Cancel</button>
+        <button onclick="finishExam()" class="px-5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700">Yes, Submit</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="text-center text-xs text-slate-400 py-6">
+    MPSC Group C Online Practice Portal &bull; Static HTML (Ready for GitHub Pages &amp; Firebase Hosting)
+  </footer>
+
+  <script>
+    // =========================================================================
+    // ADD OR EDIT YOUR MPSC GROUP C QUESTION SETS HERE
+    // =========================================================================
+    const TEST_SETS = [
+      {
+        id: 'set-01',
+        title: 'MPSC गट-क सराव प्रश्नपत्रिका क्र. 1',
+        subtitle: 'राज्यशास्त्र, इतिहास, भूगोल आणि बुद्धिमत्ता',
+        durationMinutes: 15,
+        questions: [
+          {
+            id: 1,
+            subject: 'राज्यशास्त्र (Polity)',
+            question: "भारतीय राज्यघटनेतील कोणत्या कलमांतर्गत 'समानतेचा हक्क' (Right to Equality) दिला आहे?",
+            options: ['कलम १२ ते १८', 'कलम १४ ते १८', 'कलम १९ ते २२', 'कलम २३ ते २४'],
+            answer: 1,
+            explanation: 'भारतीय राज्यघटनेच्या भाग ३ मधील कलम १४ ते १८ मध्ये समानतेचा मूलभूत हक्क स्पष्ट केला आहे.'
+          },
+          {
+            id: 2,
+            subject: 'इतिहास (History)',
+            question: "सत्यशोधक समाजाची स्थापना महात्मा जोतीराव फुले यांनी कोणत्या वर्षी केली?",
+            options: ['१८७०', '१८७३', '१८७५', '१८८२'],
+            answer: 1,
+            explanation: '२४ सप्टेंबर १८७३ रोजी पुणे येथे महात्मा फुले यांनी सत्यशोधक समाजाची स्थापना केली.'
+          },
+          {
+            id: 3,
+            subject: 'भूगोल (Geography)',
+            question: 'महाराष्ट्रातील सर्वात उंच शिखर कोणते आहे?',
+            options: ['साल्हेर', 'महाबळेश्वर', 'कळसूबाई', 'तोरणा'],
+            answer: 2,
+            explanation: 'अहिल्यानगर (अहमदनगर) जिल्ह्यातील कळसूबाई हे महाराष्ट्रातील सर्वोच्च शिखर असून त्याची उंची १,६४६ मीटर आहे.'
+          },
+          {
+            id: 4,
+            subject: 'अर्थशास्त्र (Economy)',
+            question: 'भारतीय रिझर्व्ह बँकेची (RBI) स्थापना कोणत्या कायद्यानुसार झाली?',
+            options: ['RBI Act 1934', 'Banking Act 1949', 'Companies Act 1956', 'RBI Act 1935'],
+            answer: 0,
+            explanation: 'भारतीय रिझर्व्ह बँक कायदा १९३४ नुसार १ एप्रिल १९३५ रोजी आरबीआयची स्थापना झाली.'
+          },
+          {
+            id: 5,
+            subject: 'मराठी व्याकरण',
+            question: "'आकाशपाताळ एक करणे' या वाक्यप्रचाराचा अर्थ काय?",
+            options: ['आकाशात उडणे', 'खूप ओरडणे / आटापिटा करणे', 'शांत बसणे', 'पळून जाणे'],
+            answer: 1,
+            explanation: "'आकाशपाताळ एक करणे' म्हणजे एखाद्या गोष्टीसाठी खूप आटापिटा किंवा आरडाओरड करणे."
+          }
+        ]
+      },
+      {
+        id: 'set-02',
+        title: 'MPSC गट-क सराव प्रश्नपत्रिका क्र. 2',
+        subtitle: 'महाराष्ट्र भूगोल, सामान्य विज्ञान व चालू घडामोडी',
+        durationMinutes: 15,
+        questions: [
+          {
+            id: 1,
+            subject: 'भूगोल (Geography)',
+            question: 'गोदावरी नदीचा उगम महाराष्ट्रातील कोणत्या जिल्ह्यात होतो?',
+            options: ['पुणे', 'सातारा', 'नाशिक', 'अहिल्यानगर'],
+            answer: 2,
+            explanation: 'गोदावरी नदीचा उगम नाशिक जिल्ह्यातील त्र्यंबकेश्वर येथे होतो.'
+          },
+          {
+            id: 2,
+            subject: 'विज्ञान (Science)',
+            question: 'मानवी रक्ताचा लाल रंग कोणत्या घटकामुळे असतो?',
+            options: ['प्लाझ्मा', 'हिमोग्लोबिन', 'प्लेटलेट्स', 'पांढऱ्या रक्तपेशी'],
+            answer: 1,
+            explanation: 'रक्तातील हिमोग्लोबिन (लोहयुक्त प्रथिन) यामुळे रक्ताला लाल रंग येतो.'
+          },
+          {
+            id: 3,
+            subject: 'राज्यशास्त्र (Polity)',
+            question: 'ग्रामपंचायतीचे दैनंदिन कामकाज पाहण्यासाठी राज्य सरकारकडून कोणाची नेमणूक केली जाते?',
+            options: ['सरपंच', 'उपसरपंच', 'ग्रामसेवक', 'तलाठी'],
+            answer: 2,
+            explanation: 'ग्रामसेवक हा ग्रामपंचायतीचा सचिव म्हणून काम पाहतो आणि त्याची नेमणूक जिल्हा परिषद मुख्य कार्यकारी अधिकारी करतात.'
+          }
+        ]
+      }
+    ];
+
+    // =========================================================================
+    // STATE & CORE LOGIC
+    // =========================================================================
+    let currentSet = null;
+    let currentIndex = 0;
+    let userAnswers = {};     // { questionIndex: selectedOptionIndex }
+    let reviewMarked = new Set();
+    let timerInterval = null;
+    let secondsLeft = 0;
+    let isPaused = false;
+
+    function init() {
+      const grid = document.getElementById('setGrid');
+      grid.innerHTML = TEST_SETS.map(set => `
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between text-xs mb-2">
+              <span class="bg-indigo-50 text-indigo-700 font-semibold px-2.5 py-0.5 rounded-full">${set.questions.length} Questions</span>
+              <span class="text-slate-500 font-medium">${set.durationMinutes} Mins</span>
+            </div>
+            <h4 class="font-bold text-slate-900 text-base mb-1">${set.title}</h4>
+            <p class="text-xs text-slate-500 mb-5">${set.subtitle}</p>
+          </div>
+          <button onclick="startExam('${set.id}')" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition">
+            Start Mock Test &rarr;
+          </button>
+        </div>
+      `).join('');
+    }
+
+    function startExam(setId) {
+      currentSet = TEST_SETS.find(s => s.id === setId);
+      currentIndex = 0;
+      userAnswers = {};
+      reviewMarked = new Set();
+      secondsLeft = currentSet.durationMinutes * 60;
+      isPaused = false;
+
+      document.getElementById('examTitle').textContent = currentSet.title;
+      document.getElementById('qTotal').textContent = currentSet.questions.length;
+
+      showView('examView');
+      document.getElementById('timerBox').classList.remove('hidden');
+      document.getElementById('timerBox').classList.add('flex');
+      document.getElementById('guideBtn').classList.add('hidden');
+      document.getElementById('pauseBtn').textContent = 'Pause';
+
+      startTimer();
+      renderQuestion();
+      renderPalette();
+    }
+
+    function startTimer() {
+      clearInterval(timerInterval);
+      updateTimerUI();
+      timerInterval = setInterval(() => {
+        if (!isPaused) {
+          secondsLeft--;
+          updateTimerUI();
+          if (secondsLeft <= 0) {
+            clearInterval(timerInterval);
+            finishExam();
+          }
+        }
+      }, 1000);
+    }
+
+    function updateTimerUI() {
+      const m = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
+      const s = String(secondsLeft % 60).padStart(2, '0');
+      document.getElementById('timerDisplay').textContent = `${m}:${s}`;
+    }
+
+    function togglePause() {
+      isPaused = !isPaused;
+      document.getElementById('pauseBtn').textContent = isPaused ? 'Resume' : 'Pause';
+    }
+
+    function renderQuestion() {
+      const q = currentSet.questions[currentIndex];
+      document.getElementById('qNumber').textContent = currentIndex + 1;
+      document.getElementById('qSubject').textContent = q.subject || 'General';
+      document.getElementById('qText').textContent = q.question;
+
+      const selected = userAnswers[currentIndex];
+      const labels = ['A', 'B', 'C', 'D'];
+      document.getElementById('optionsContainer').innerHTML = q.options.map((opt, idx) => {
+        const isChecked = selected === idx;
+        return `
+          <button onclick="selectOption(${idx})" class="w-full text-left p-4 rounded-xl border-2 transition flex items-start gap-3 ${
+            isChecked
+              ? 'border-indigo-600 bg-indigo-50 text-indigo-950 font-medium'
+              : 'border-slate-200 hover:border-indigo-300 bg-white text-slate-800'
+          }">
+            <span class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+              isChecked ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'
+            }">${labels[idx]}</span>
+            <span class="pt-0.5 text-sm sm:text-base">${opt}</span>
+          </button>
+        `;
+      }).join('');
+
+      document.getElementById('prevBtn').disabled = currentIndex === 0;
+      document.getElementById('nextBtn').textContent =
+        currentIndex === currentSet.questions.length - 1 ? 'Save' : 'Save & Next';
+    }
+
+    function selectOption(idx) {
+      userAnswers[currentIndex] = idx;
+      renderQuestion();
+      renderPalette();
+    }
+
+    function clearResponse() {
+      delete userAnswers[currentIndex];
+      renderQuestion();
+      renderPalette();
+    }
+
+    function markForReview() {
+      if (reviewMarked.has(currentIndex)) reviewMarked.delete(currentIndex);
+      else reviewMarked.add(currentIndex);
+      renderPalette();
+      nextQuestion();
+    }
+
+    function prevQuestion() {
+      if (currentIndex > 0) {
+        currentIndex--;
+        renderQuestion();
+        renderPalette();
+      }
+    }
+
+    function nextQuestion() {
+      if (currentIndex < currentSet.questions.length - 1) {
+        currentIndex++;
+        renderQuestion();
+        renderPalette();
+      }
+    }
+
+    function jumpTo(idx) {
+      currentIndex = idx;
+      renderQuestion();
+      renderPalette();
+      closeMobilePalette();
+    }
+
+    function renderPalette() {
+      let answeredCount = 0;
+      let html = currentSet.questions.map((_, idx) => {
+        const isAnswered = userAnswers.hasOwnProperty(idx);
+        const isReview = reviewMarked.has(idx);
+        if (isAnswered) answeredCount++;
+
+        let cls = 'bg-slate-200 text-slate-700 hover:bg-slate-300';
+        if (isReview) cls = 'bg-amber-400 text-amber-950 font-bold';
+        else if (isAnswered) cls = 'bg-emerald-500 text-white font-bold';
+        if (idx === currentIndex) cls += ' ring-2 ring-indigo-600 ring-offset-1';
+
+        return `<button onclick="jumpTo(${idx})" class="palette-btn h-10 rounded-lg text-sm ${cls}">${idx + 1}</button>`;
+      }).join('');
+
+      document.getElementById('desktopPalette').innerHTML = html;
+      document.getElementById('mobilePalette').innerHTML = html;
+      document.getElementById('countAnswered').textContent = answeredCount;
+      document.getElementById('countReview').textContent = reviewMarked.size;
+      document.getElementById('countUnanswered').textContent = currentSet.questions.length - answeredCount;
+    }
+
+    function confirmSubmit() {
+      const answered = Object.keys(userAnswers).length;
+      const total = currentSet.questions.length;
+      document.getElementById('submitSummary').textContent =
+        `You have answered ${answered} out of ${total} questions. Are you sure you want to submit?`;
+      document.getElementById('submitModal').classList.remove('hidden');
+    }
+
+    function finishExam() {
+      document.getElementById('submitModal').classList.add('hidden');
+      clearInterval(timerInterval);
+      document.getElementById('timerBox').classList.add('hidden');
+      document.getElementById('timerBox').classList.remove('flex');
+      document.getElementById('guideBtn').classList.remove('hidden');
+
+      const useNegative = document.getElementById('negativeToggle').checked;
+      let correct = 0, wrong = 0, skipped = 0;
+
+      currentSet.questions.forEach((q, idx) => {
+        if (!userAnswers.hasOwnProperty(idx)) skipped++;
+        else if (userAnswers[idx] === q.answer) correct++;
+        else wrong++;
+      });
+
+      const score = useNegative ? (correct - wrong * 0.25) : correct;
+      const attempted = correct + wrong;
+      const accuracy = attempted > 0 ? Math.round((correct / attempted) * 100) : 0;
+
+      document.getElementById('resultSetTitle').textContent = currentSet.title;
+      document.getElementById('resScore').textContent = score.toFixed(2).replace(/\.00$/, '');
+      document.getElementById('resCorrect').textContent = correct;
+      document.getElementById('resWrong').textContent = wrong;
+      document.getElementById('resSkipped').textContent = skipped;
+      document.getElementById('resAccuracy').textContent = `${accuracy}%`;
+
+      showView('resultView');
+      renderReview('all');
+    }
+
+    function renderReview(filter) {
+      const labels = ['A', 'B', 'C', 'D'];
+      const items = currentSet.questions
+        .map((q, idx) => ({ q, idx, userAns: userAnswers[idx] }))
+        .filter(item => {
+          if (filter === 'wrong') return item.userAns !== undefined && item.userAns !== item.q.answer;
+          if (filter === 'skipped') return item.userAns === undefined;
+          return true;
+        });
+
+      const container = document.getElementById('reviewContainer');
+      if (items.length === 0) {
+        container.innerHTML = `<div class="bg-white rounded-xl p-6 text-center text-slate-500 border border-slate-200">No questions in this filter.</div>`;
+        return;
+      }
+
+      container.innerHTML = items.map(({ q, idx, userAns }) => {
+        const isCorrect = userAns === q.answer;
+        const isSkipped = userAns === undefined;
+        const badge = isSkipped
+          ? `<span class="text-xs font-semibold bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full">Skipped</span>`
+          : isCorrect
+            ? `<span class="text-xs font-semibold bg-emerald-100 text-emerald-700 px-2.5 py-0.5 rounded-full">Correct</span>`
+            : `<span class="text-xs font-semibold bg-rose-100 text-rose-700 px-2.5 py-0.5 rounded-full">Wrong</span>`;
+
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="text-xs font-bold text-indigo-700">Q${idx + 1} &bull; ${q.subject || 'General'}</span>
+              ${badge}
+            </div>
+            <p class="font-medium text-slate-900 mb-3">${q.question}</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm mb-3">
+              ${q.options.map((opt, oIdx) => {
+                let cls = 'border-slate-200 bg-slate-50 text-slate-700';
+                if (oIdx === q.answer) cls = 'border-emerald-500 bg-emerald-50 text-emerald-900 font-semibold';
+                else if (oIdx === userAns && !isCorrect) cls = 'border-rose-400 bg-rose-50 text-rose-900';
+                return `<div class="p-2.5 rounded-lg border ${cls}">${labels[oIdx]}) ${opt}</div>`;
+              }).join('')}
+            </div>
+            ${q.explanation ? `<p class="text-xs sm:text-sm bg-indigo-50 text-indigo-900 p-3 rounded-lg"><strong>स्पष्टीकरण:</strong> ${q.explanation}</p>` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function retakeExam() {
+      startExam(currentSet.id);
+    }
+
+    function goHome() {
+      clearInterval(timerInterval);
+      document.getElementById('timerBox').classList.add('hidden');
+      document.getElementById('timerBox').classList.remove('flex');
+      document.getElementById('guideBtn').classList.remove('hidden');
+      showView('homeView');
+    }
+
+    function showView(viewId) {
+      ['homeView', 'examView', 'resultView'].forEach(id => {
+        document.getElementById(id).classList.toggle('hidden', id !== viewId);
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function openMobilePalette() {
+      document.getElementById('mobilePaletteModal').classList.remove('hidden');
+    }
+
+    function closeMobilePalette() {
+      document.getElementById('mobilePaletteModal').classList.add('hidden');
+    }
+
+    function toggleGuide(show) {
+      document.getElementById('guideModal').classList.toggle('hidden', !show);
+    }
+
+    init();
+  </script>
+</body>
+</html>
