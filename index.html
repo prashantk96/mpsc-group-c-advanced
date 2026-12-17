@@ -250,48 +250,84 @@
 
   <script>
     // =========================================================================
-    // REGISTER YOUR EXTERNAL JSON QUESTION SETS HERE
-    // Just add a new entry whenever you upload data/set-03.json, etc.
+    // AUTO-DISCOVERY CONFIG
+    // Automatically loads sets/set-01.json, sets/set-02.json, ... until 404
     // =========================================================================
-    const TEST_SETS = [
-      {
-        id: 'set-01',
-        title: 'MPSC गट-क सराव प्रश्नपत्रिका क्र. 1',
-        subtitle: 'राज्यशास्त्र, इतिहास, भूगोल, अर्थशास्त्र, विज्ञान, मराठी व बुद्धिमत्ता',
-        durationMinutes: 60,
-        questionCount: 100,
-        file: 'data/set-01.json'
-      },
-      {
-        id: 'set-02',
-        title: 'MPSC गट-क सराव प्रश्नपत्रिका क्र. 2',
-        subtitle: 'संपूर्ण १०० प्रश्नांचा सराव पेपर (मराठी)',
-        durationMinutes: 60,
-        questionCount: 100,
-        file: 'data/set-02.json'
-      }
-    ];
+    const SETS_FOLDER = 'sets';
+    const MAX_SETS_TO_CHECK = 50; // Safety cap
 
     // =========================================================================
     // STATE & CORE LOGIC
     // =========================================================================
+    let TEST_SETS = [];
     let currentSet = null;
     let currentQuestions = [];
     let currentIndex = 0;
-    let userAnswers = {};     // { questionIndex: selectedOptionIndex }
+    let userAnswers = {};
     let reviewMarked = new Set();
     let timerInterval = null;
     let secondsLeft = 0;
     let isPaused = false;
-    const questionsCache = {}; // Avoids re-fetching if the user retakes a test
 
-    function init() {
+    async function init() {
       const grid = document.getElementById('setGrid');
+      grid.innerHTML = `<div class="col-span-full text-center py-8 text-slate-500 text-sm">Loading question sets from <code>${SETS_FOLDER}/</code>...</div>`;
+
+      TEST_SETS = [];
+
+      for (let i = 1; i <= MAX_SETS_TO_CHECK; i++) {
+        const num = String(i).padStart(2, '0');
+        const filePath = `${SETS_FOLDER}/set-${num}.json`;
+
+        try {
+          const response = await fetch(filePath);
+          if (!response.ok) {
+            // Stop scanning once we hit the first missing set file
+            break;
+          }
+          const data = await response.json();
+
+          // Supports both new object format ({ id, title, questions: [...] })
+          // and legacy raw array format ([...])
+          if (Array.isArray(data)) {
+            TEST_SETS.push({
+              id: `set-${num}`,
+              title: `MPSC गट-क सराव प्रश्नपत्रिका क्र. ${i}`,
+              subtitle: 'सराव प्रश्नपत्रिका (मराठी)',
+              durationMinutes: 60,
+              questions: data,
+              file: filePath
+            });
+          } else if (data && Array.isArray(data.questions)) {
+            TEST_SETS.push({
+              id: data.id || `set-${num}`,
+              title: data.title || `MPSC गट-क सराव प्रश्नपत्रिका क्र. ${i}`,
+              subtitle: data.subtitle || '',
+              durationMinutes: data.durationMinutes || 60,
+              questions: data.questions,
+              file: filePath
+            });
+          }
+        } catch (err) {
+          console.error(`Error loading ${filePath}:`, err);
+          break;
+        }
+      }
+
+      if (TEST_SETS.length === 0) {
+        grid.innerHTML = `
+          <div class="col-span-full bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl p-6 text-sm">
+            <strong>No sets found in <code>${SETS_FOLDER}/</code>.</strong><br/>
+            Make sure <code>${SETS_FOLDER}/set-01.json</code> exists and you are viewing this site over HTTP (e.g., GitHub Pages, Firebase Hosting, or <code>python -m http.server</code>).
+          </div>`;
+        return;
+      }
+
       grid.innerHTML = TEST_SETS.map(set => `
         <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
           <div>
             <div class="flex items-center justify-between text-xs mb-2">
-              <span class="bg-indigo-50 text-indigo-700 font-semibold px-2.5 py-0.5 rounded-full">${set.questionCount} Questions</span>
+              <span class="bg-indigo-50 text-indigo-700 font-semibold px-2.5 py-0.5 rounded-full">${set.questions.length} Questions</span>
               <span class="text-slate-500 font-medium">${set.durationMinutes} Mins</span>
             </div>
             <h4 class="font-bold text-slate-900 text-base mb-1">${set.title}</h4>
@@ -304,52 +340,30 @@
       `).join('');
     }
 
-    async function startExam(setId) {
-      const selectedMeta = TEST_SETS.find(s => s.id === setId);
-      if (!selectedMeta) return;
+    function startExam(setId) {
+      const selected = TEST_SETS.find(s => s.id === setId);
+      if (!selected || selected.questions.length === 0) return;
 
-      // Show a quick loading state on the clicked button if needed
-      const examTitleEl = document.getElementById('examTitle');
-      examTitleEl.textContent = `Loading ${selectedMeta.title}...`;
+      currentSet = selected;
+      currentQuestions = selected.questions;
+      currentIndex = 0;
+      userAnswers = {};
+      reviewMarked = new Set();
+      secondsLeft = currentSet.durationMinutes * 60;
+      isPaused = false;
 
-      try {
-        // Use cached questions if already loaded; otherwise fetch from data/*.json
-        if (!questionsCache[setId]) {
-          const response = await fetch(selectedMeta.file);
-          if (!response.ok) {
-            throw new Error(`Could not load ${selectedMeta.file} (HTTP ${response.status})`);
-          }
-          const data = await response.json();
-          if (!Array.isArray(data) || data.length === 0) {
-            throw new Error(`${selectedMeta.file} is empty or not a valid JSON array.`);
-          }
-          questionsCache[setId] = data;
-        }
+      document.getElementById('examTitle').textContent = currentSet.title;
+      document.getElementById('qTotal').textContent = currentQuestions.length;
 
-        currentSet = selectedMeta;
-        currentQuestions = questionsCache[setId];
-        currentIndex = 0;
-        userAnswers = {};
-        reviewMarked = new Set();
-        secondsLeft = currentSet.durationMinutes * 60;
-        isPaused = false;
+      showView('examView');
+      document.getElementById('timerBox').classList.remove('hidden');
+      document.getElementById('timerBox').classList.add('flex');
+      document.getElementById('guideBtn').classList.add('hidden');
+      document.getElementById('pauseBtn').textContent = 'Pause';
 
-        examTitleEl.textContent = currentSet.title;
-        document.getElementById('qTotal').textContent = currentQuestions.length;
-
-        showView('examView');
-        document.getElementById('timerBox').classList.remove('hidden');
-        document.getElementById('timerBox').classList.add('flex');
-        document.getElementById('guideBtn').classList.add('hidden');
-        document.getElementById('pauseBtn').textContent = 'Pause';
-
-        startTimer();
-        renderQuestion();
-        renderPalette();
-      } catch (err) {
-        alert(`Failed to load question set.\n\nDetails: ${err.message}\n\nNote: If testing locally, open this folder via a local server (e.g., VS Code Live Server or "python -m http.server"), because browsers block fetch() on file:// URLs.`);
-        examTitleEl.textContent = '';
-      }
+      startTimer();
+      renderQuestion();
+      renderPalette();
     }
 
     function startTimer() {
